@@ -65,7 +65,7 @@ prenumeration.
 Kräver Linux med Python 3.11+ (utvecklad på Omarchy/Arch, Python 3.14).
 
 ```bash
-git clone <repo> stencilo && cd stencilo
+git clone https://github.com/alexwest1981/stencilo.git stencilo && cd stencilo
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 

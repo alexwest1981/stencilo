@@ -14,6 +14,7 @@ from pathlib import Path
 from PIL import Image, ImageFilter, ImageOps
 from m08f import config, printer, raster, transport
 
+__version__ = "1.0.0"
 DPI = 203
 HED_MODEL = Path(__file__).with_name("models") / "hed_lite_model_quantize.tflite"
 STYLES = ["Auto", "Tröskel", "Kontur", "Skiss", "Skarp", "Invertera", "Line draft"]
@@ -170,6 +171,7 @@ def main():
                     help="spegla arket (transferpapper som läggs med baksidan mot huden)")
     ap.add_argument("--dry-run", action="store_true", help="skriv bara preview + .bin")
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--version", action="version", version=f"Stencilo {__version__}")
     a = ap.parse_args()
     if a.self_test:
         return self_test()

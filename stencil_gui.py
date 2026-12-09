@@ -438,7 +438,7 @@ class StencilApp(QWidget):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Stencilo")
+        self.setWindowTitle(f"Stencilo {stencil.__version__}")
         self.cfg = config.load()
         self.set = QSettings("stencilo", "stencilo")
         self._undo, self._redo = [], []

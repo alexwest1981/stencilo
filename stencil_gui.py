@@ -822,6 +822,12 @@ class StencilApp(QWidget):
         """Lokal agent (OmniRoute/Ollama) används som standard när den finns."""
         if not res:
             self.agent, self.agent_base = None, None
+            if online.have_agy():
+                self.provider.setCurrentText("Agy")
+                self.ai_note.setText("använder Gemini Pro-prenumerationen via agy "
+                                     "(nano-banana-3) – ingen nyckel behövs")
+                self.provider_changed("Agy")
+                return
             self.provider.setCurrentText("Gemini")
             found = online.find_key()
             if found:
@@ -852,8 +858,9 @@ class StencilApp(QWidget):
 
     def provider_changed(self, p):
         self.model.setText(online.MODELS.get(p, ""))
+        self.model.setEnabled(p != "Agy")             # agy väljer bildverktyget själv
         use_agent = p == "Agent" and bool(self.agent_base)
-        free = use_agent and not getattr(self, "agent_needs_key", False)
+        free = p == "Agy" or (use_agent and not getattr(self, "agent_needs_key", False))
         self.key.setEnabled(not free)
         self.key.setPlaceholderText("behövs inte – lokal agent" if free
                                     else "din API-nyckel, sparas bara lokalt")
@@ -867,7 +874,9 @@ class StencilApp(QWidget):
             return self._err("skriv vad bilden ska föreställa")
         prov = self.provider.currentText()
         key = self.key.text().strip()
-        if prov != "Agent" and not key:
+        if prov == "Agy" and not online.have_agy():
+            return self._err("agy hittas inte på datorn – välj Gemini/OpenAI och ange nyckel")
+        if prov not in ("Agy", "Agent") and not key:
             return self._err("ange en API-nyckel – ingen lokal agent används")
         if prov == "Agent" and not self.agent_base:
             return self._err("ingen lokal agent hittad – välj Gemini/OpenAI och ange nyckel")

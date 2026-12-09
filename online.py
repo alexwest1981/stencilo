@@ -9,13 +9,17 @@ repot. Inga SDK:n: ren JSON + base64 över urllib.
 import base64
 import json
 import os
+import shutil
+import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 UA = "stencilo/1.0"
 ENDPOINTS = {"Gemini": "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"}
-MODELS = {"Agent": "gemini-3.1-flash-image",
+MODELS = {"Agy": "nano-banana-3 (via agy)",
+          "Agent": "gemini-3.1-flash-image",
           "Gemini": "gemini-3.1-flash-image",
           "OpenRouter": "google/gemini-3.1-flash-image",
           "OpenAI": "gpt-image-1"}
@@ -133,9 +137,34 @@ def _chat_image(base, key, model, prompt):
     raise RuntimeError(f"inget bildsvar: {json.dumps(out)[:200]}")
 
 
+def have_agy():
+    """Finns Antigravity-CLI (agy) med Gemini Pro-prenumerationen?"""
+    return shutil.which("agy") is not None
+
+
+def gen_with_agy(prompt, out_path, timeout=240):
+    """Bild via prenumerationen: agy har ett bildverktyg (nano-banana-3) och skriver filen.
+
+    Ingen nyckel och ingen API-kvot — det går på Gemini Pro-abonnemanget.
+    """
+    out = Path(out_path)
+    if out.exists():
+        out.unlink()
+    q = (f"Use your image generation tool to create: {prompt}. "
+         f"Save the image exactly as {out}. Reply OK when the file exists.")
+    p = subprocess.run(["agy", "--dangerously-skip-permissions", f"--print={q}"],
+                       capture_output=True, text=True, timeout=timeout, cwd="/tmp")
+    if not out.exists():
+        msg = ((p.stdout or "") + (p.stderr or "")).strip().splitlines()
+        raise RuntimeError("agy skapade ingen bild: " + " ".join(msg[-2:])[:200])
+    return out.read_bytes()
+
+
 def gen_image(provider, key, prompt, model=None, base=None):
-    """Prompt -> PNG-bytes. provider: 'Agent' (lokal), 'Gemini', 'OpenRouter' eller 'OpenAI'."""
+    """Prompt -> PNG-bytes. provider: 'Agy', 'Agent' (lokal), 'Gemini', 'OpenRouter', 'OpenAI'."""
     model = model or MODELS.get(provider, "")
+    if provider == "Agy":
+        return gen_with_agy(prompt, "/tmp/stencilo_agy.png")
     if provider == "Agent":
         base = (base or os.environ.get("STENCILO_AGENT") or AGENT_URLS[0]).rstrip("/")
         hdr = {"Content-Type": "application/json"}
@@ -274,7 +303,19 @@ def self_test():
         p.write_text("# bara kommentar\n")
         assert find_key() is None
         globals()["KEY_FILES"] = saved_files
-    print("online self-test ok: Gemini, OpenAI, lokal agent (båda vägarna), ingen agent, "
+        # agy-väg med fejkad binär i PATH
+        fake = Path(td) / "agy"
+        out_img = Path(td) / "out.png"
+        fake.write_text(f"#!/bin/sh\nprintf '%s' 'PNGOK' > {out_img}\necho OK\n")
+        fake.chmod(0o755)
+        old_path = os.environ.get("PATH", "")
+        os.environ["PATH"] = f"{td}:{old_path}"
+        try:
+            assert have_agy()
+            assert gen_with_agy("tiger", out_img) == b"PNGOK"
+        finally:
+            os.environ["PATH"] = old_path
+    print("online self-test ok: Gemini, OpenAI, lokal agent (båda vägarna), agy, ingen agent, "
           "401-tjänst, nyckelsökning")
 
 

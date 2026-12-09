@@ -1,5 +1,7 @@
 # Stencilo
 
+[![self-tests](https://github.com/alexwest1981/stencilo/actions/workflows/test.yml/badge.svg)](https://github.com/alexwest1981/stencilo/actions/workflows/test.yml)
+
 Tatueringsstenciler från Linux. Ett motiv eller en hel komposition läggs ut i
 **exakt millimeter** på ett A4-ark, görs om till ren line art och skrivs ut på en
 termisk A4-skrivare (203 dpi, M08F-klassen via USB). Byggdes för att ersätta
@@ -111,7 +113,7 @@ Samma kärna utan fönster:
 
 ## Självtest
 
-Fyra körbara kontroller, inga ramverk:
+Fyra körbara kontroller, inga ramverk — körs även i CI vid varje push:
 
 ```bash
 .venv/bin/python stencil.py --self-test        # geometri, spegling, ESC/POS-jobb

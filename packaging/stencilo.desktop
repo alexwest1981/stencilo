@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Stencilo
+Comment=Tatueringsstenciler på termisk A4-skrivare
+# rätta sökvägarna till där du klonade repot
+Exec=/path/to/stencilo/stencilo %f
+Icon=/path/to/stencilo/icon.png
+Terminal=false
+Categories=Graphics;Utility;
+MimeType=image/png;image/jpeg;image/webp;application/pdf;
+Keywords=stencil;tattoo;skrivare;stencilo;

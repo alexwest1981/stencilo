@@ -1,0 +1,15 @@
+# ignorera virtuella miljöer och byggskräp
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+
+# HED-modellen är extraherad ur en leverantörsapp och publiceras inte här
+models/*.tflite
+
+# lokala utskrifter och testfiler
+/tmp/
+*.stencil.bin
+stencil_last.png

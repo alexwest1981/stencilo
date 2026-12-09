@@ -823,8 +823,17 @@ class StencilApp(QWidget):
         if not res:
             self.agent, self.agent_base = None, None
             self.provider.setCurrentText("Gemini")
-            self.ai_note.setText("ingen lokal agent hittad – ange API-nyckel "
-                                 "(Gemini eller OpenAI) för att kunna skapa motiv")
+            found = online.find_key()
+            if found:
+                prov, key, where = found
+                self.provider.setCurrentText(prov)
+                if not self.key.text():
+                    self.key.setText(key)
+                self.auto_key = key
+                self.ai_note.setText(f"{prov}-nyckel hittad i {where} – klar att använda")
+            else:
+                self.ai_note.setText("ingen lokal agent hittad – ange API-nyckel "
+                                     "(Gemini eller OpenAI) för att kunna skapa motiv")
             self.provider_changed(self.provider.currentText())
             return
         name, base, key = res
@@ -864,7 +873,8 @@ class StencilApp(QWidget):
             return self._err("ingen lokal agent hittad – välj Gemini/OpenAI och ange nyckel")
         if prov == "Agent" and getattr(self, "agent_needs_key", False) and not key:
             return self._err("agenten kräver en nyckel – klistra in den i Nyckel-fältet")
-        self.set.setValue("ai_key", key)
+        if key and key != getattr(self, "auto_key", None):
+            self.set.setValue("ai_key", key)          # automatisk nyckel kopieras inte hit
         self.set.setValue("ai_provider", prov)
         self.set.setValue("ai_model", self.model.text().strip())
         model = self.model.text().strip() or None

@@ -16,12 +16,20 @@ import urllib.request
 UA = "stencilo/1.0"
 ENDPOINTS = {"Gemini": "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"}
 MODELS = {"Agent": "gemini-3.1-flash-image",
-          "Gemini": "gemini-2.5-flash-image", "OpenAI": "gpt-image-1"}
+          "Gemini": "gemini-3.1-flash-image",
+          "OpenRouter": "google/gemini-3.1-flash-image",
+          "OpenAI": "gpt-image-1"}
 
 # Lokala OpenAI-kompatibla agenter som kan användas utan att klistra in någon nyckel.
 AGENT_ENV = ("STENCILO_AGENT", "OMNIROUTE_BASE", "OPENAI_BASE_URL")
 AGENT_URLS = ("http://127.0.0.1:20128/v1", "http://127.0.0.1:11434/v1", "http://127.0.0.1:8080/v1")
 AGENT_KEY_ENV = ("STENCILO_AGENT_KEY", "OMNIROUTE_API_KEY", "OPENAI_API_KEY")
+
+# Nycklar som redan finns på maskinen (Hermes lagrar dem i ~/.hermes/.env)
+KEY_ENV = {"OpenRouter": ("OPENROUTER_API_KEY",),
+           "Gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+           "OpenAI": ("OPENAI_API_KEY",)}
+KEY_FILES = (".hermes/.env", ".config/stencilo/keys.env")
 
 
 def _get(url, data=None, headers=None, timeout=40):
@@ -33,6 +41,39 @@ def _get(url, data=None, headers=None, timeout=40):
 
 
 # --- bild ---
+def find_key():
+    """Leta upp en Gemini-/OpenAI-nyckel som redan finns på maskinen.
+
+    -> (tjänst, nyckel, var den hittades) eller None. Läser bara, skriver aldrig.
+    """
+    from pathlib import Path
+    for prov, names in KEY_ENV.items():
+        for n in names:
+            if os.environ.get(n):
+                return prov, os.environ[n], f"miljövariabeln {n}"
+    for rel in KEY_FILES:
+        p = Path.home() / rel
+        if not p.exists():
+            continue
+        found = {}
+        try:
+            for line in p.read_text().splitlines():
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                k, v = k.strip(), v.strip().strip('"').strip("'")
+                for prov, names in KEY_ENV.items():
+                    if k in names and v:
+                        found[prov] = v
+        except OSError:
+            continue
+        for prov in KEY_ENV:                     # prioritetsordning, inte filordning
+            if prov in found:
+                return prov, found[prov], str(p)
+    return None
+
+
 def find_agent(timeout=1.2):
     """Leta efter en lokal agent (OmniRoute/Ollama/proxy) -> (beskrivning, bas, nyckel) eller None.
 
@@ -56,8 +97,44 @@ def find_agent(timeout=1.2):
     return None
 
 
+def _friendly(e):
+    """Gör HTTP-fel begripliga: kvot, avvisad nyckel, annat."""
+    try:
+        detail = json.loads(e.read().decode()).get("error", {}).get("message", "")
+    except Exception:
+        detail = ""
+    txt = {429: "kvoten är slut för den här nyckeln (429) – slå på fakturering "
+                "eller byt nyckel",
+           402: "kontot har inga krediter (402) – fyll på hos leverantören",
+           401: "nyckeln avvisades (401)",
+           403: "åtkomst nekad (403)",
+           404: "modellen finns inte (404)"}.get(e.code, f"tjänsten svarade {e.code}")
+    return f"{txt}. {detail[:160]}".strip()
+
+
+def _chat_image(base, key, model, prompt):
+    """OpenAI-kompatibel gateway som lämnar bilden i message.images (OpenRouter m.fl.)."""
+    hdr = {"Content-Type": "application/json"}
+    if key:
+        hdr["Authorization"] = f"Bearer {key}"
+    body = {"model": model, "messages": [{"role": "user", "content": prompt}],
+            "modalities": ["image", "text"]}
+    try:
+        out = json.loads(_get(base.rstrip("/") + "/chat/completions",
+                              json.dumps(body).encode(), hdr, 180))
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(_friendly(e))
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"nådde inte {base}: {e.reason}")
+    for img in out["choices"][0]["message"].get("images") or []:
+        u = (img.get("image_url") or {}).get("url", "")
+        if u.startswith("data:"):
+            return base64.b64decode(u.split(",", 1)[1])
+    raise RuntimeError(f"inget bildsvar: {json.dumps(out)[:200]}")
+
+
 def gen_image(provider, key, prompt, model=None, base=None):
-    """Prompt -> PNG-bytes. provider: 'Agent' (lokal), 'Gemini' eller 'OpenAI'."""
+    """Prompt -> PNG-bytes. provider: 'Agent' (lokal), 'Gemini', 'OpenRouter' eller 'OpenAI'."""
     model = model or MODELS.get(provider, "")
     if provider == "Agent":
         base = (base or os.environ.get("STENCILO_AGENT") or AGENT_URLS[0]).rstrip("/")
@@ -70,23 +147,23 @@ def gen_image(provider, key, prompt, model=None, base=None):
             return base64.b64decode(out["data"][0]["b64_json"])
         except urllib.error.HTTPError as e:      # gateway som bara pratar chat/completions
             if e.code not in (400, 404, 405, 422):
-                raise RuntimeError(f"agenten svarade {e.code}")
-        body = {"model": model, "messages": [{"role": "user", "content": prompt}],
-                "modalities": ["image", "text"]}
-        out = json.loads(_get(base + "/chat/completions", json.dumps(body).encode(), hdr, 180))
-        for img in out["choices"][0]["message"].get("images") or []:
-            u = (img.get("image_url") or {}).get("url", "")
-            if u.startswith("data:"):
-                return base64.b64decode(u.split(",", 1)[1])
-        raise RuntimeError(f"inget bildsvar från agenten: {json.dumps(out)[:200]}")
+                raise RuntimeError(_friendly(e))
+        except urllib.error.URLError as e:
+            raise RuntimeError(f"nådde inte agenten: {e.reason}")
+        return _chat_image(base, key, model, prompt)
     if not key:
         raise RuntimeError("ingen API-nyckel angiven")
+    if provider == "OpenRouter":
+        return _chat_image("https://openrouter.ai/api/v1", key, model, prompt)
     if provider == "Gemini":
         url = (base or ENDPOINTS["Gemini"]).format(model) + "?key=" + urllib.parse.quote(key)
         body = {"contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {"responseModalities": ["IMAGE"]}}
-        out = json.loads(_get(url, json.dumps(body).encode(),
-                              {"Content-Type": "application/json"}))
+        try:
+            out = json.loads(_get(url, json.dumps(body).encode(),
+                                  {"Content-Type": "application/json"}, timeout=180))
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(_friendly(e))
         try:
             for part in out["candidates"][0]["content"]["parts"]:
                 if "inlineData" in part or "inline_data" in part:
@@ -98,9 +175,12 @@ def gen_image(provider, key, prompt, model=None, base=None):
     if provider == "OpenAI":
         url = (base or "https://api.openai.com/v1/images/generations")
         body = {"model": model, "prompt": prompt, "size": "1024x1024", "n": 1}
-        out = json.loads(_get(url, json.dumps(body).encode(),
-                              {"Content-Type": "application/json",
-                               "Authorization": f"Bearer {key}"}, timeout=180))
+        try:
+            out = json.loads(_get(url, json.dumps(body).encode(),
+                                  {"Content-Type": "application/json",
+                                   "Authorization": f"Bearer {key}"}, timeout=180))
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(_friendly(e))
         return base64.b64decode(out["data"][0]["b64_json"])
     raise RuntimeError(f"okänd leverantör: {provider}")
 
@@ -177,7 +257,25 @@ def self_test():
     del os.environ["STENCILO_AGENT"]
     srv2.shutdown()
     globals()["AGENT_URLS"] = saved
-    print("online self-test ok: Gemini, OpenAI, lokal agent (båda vägarna), ingen agent, 401-tjänst")
+
+    # nyckel som redan finns på maskinen
+    import tempfile
+    from pathlib import Path
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "keys.env"
+        p.write_text('OPENAI_API_KEY="sk-test-openai"\nGEMINI_API_KEY=gm-test\n')
+        saved_files = KEY_FILES
+        globals()["KEY_FILES"] = (str(p),)
+        got = find_key()
+        assert got and got[0] == "Gemini" and got[1] == "gm-test", got   # prioritet före filordning
+        p.write_text('OPENAI_API_KEY=sk-x\nGEMINI_API_KEY=gm-test\nOPENROUTER_API_KEY=or-key\n')
+        got = find_key()
+        assert got[0] == "OpenRouter" and got[1] == "or-key", got
+        p.write_text("# bara kommentar\n")
+        assert find_key() is None
+        globals()["KEY_FILES"] = saved_files
+    print("online self-test ok: Gemini, OpenAI, lokal agent (båda vägarna), ingen agent, "
+          "401-tjänst, nyckelsökning")
 
 
 if __name__ == "__main__":

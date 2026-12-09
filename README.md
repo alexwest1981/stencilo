@@ -50,8 +50,15 @@ prenumeration.
 - Tjänst, modell och prompt i panelen; bilden läggs in som ett vanligt motiv.
 - **Lokal agent först**: appen letar vid start efter en OpenAI-kompatibel agent
   (OmniRoute `:20128`, Ollama `:11434`, `:8080`) och använder den automatiskt om
-  den svarar. Ingen nyckel behövs då.
-- Annars visas rakt ut att du måste ange API-nyckel för Gemini eller OpenAI.
+  den svarar 200. Ingen nyckel behövs då.
+- **Annars letar den upp en nyckel som redan finns på maskinen** —
+  `GEMINI_API_KEY`/`GOOGLE_API_KEY`/`OPENROUTER_API_KEY`/`OPENAI_API_KEY` i miljön
+  eller i `~/.hermes/.env` — väljer tjänst efter den och fyller i fältet. Notisen
+  säger var nyckeln hittades.
+- Hittar den inget visas rakt ut att du måste ange API-nyckel. Tjänster: Gemini,
+  OpenRouter (15 bildmodeller), OpenAI.
+- Fel översätts till begriplig text: `429` = kvoten slut, `402` = inga krediter,
+  `401` = nyckeln avvisad.
 - Egen agent: `STENCILO_AGENT=http://…/v1` och `STENCILO_AGENT_KEY=…`.
 
 **Utskrift**
